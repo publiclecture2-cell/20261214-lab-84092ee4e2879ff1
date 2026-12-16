@@ -1,0 +1,103 @@
+--- a/server.py
++++ b/server.py
+@@ -8,8 +8,13 @@
+ # SVGs loaded through img cannot fetch external fonts.
+ SVG_STYLE=b'<style>@font-face{font-family:JoseonGulim;src:url(data:font/woff;base64,'+base64.b64encode(FONT)+b') format("woff")}text{font-family:JoseonGulim,sans-serif}</style>'
+ 
++sys.path.insert(0,str(w.ROOT.parent/'woola'))
++import local_admin
++
+ class Handler(BaseHTTPRequestHandler):
+     def do_POST(self):
++        if self.path.startswith('/admin/'):return local_admin.handle(self)
++        if not local_admin.authenticated(self) or self.headers.get('Sec-Fetch-Site')=='cross-site':return self.send_error(401)
+         if self.path=='/cards/save':
+             try:
+                 size=int(self.headers.get('Content-Length',0))
+@@ -54,6 +59,12 @@
+ 
+     def do_GET(self):
+         path=self.path.split('?')[0]
++        if path=='/admin' or path.startswith('/admin/'):return local_admin.handle(self)
++        if path.startswith('/cards') and not local_admin.authenticated(self):
++            self.send_response(302)
++            self.send_header('Location','/admin')
++            self.end_headers()
++            return
+         kind='text/html'
+         if path=='/cards':
+             self.send_response(302)
+@@ -64,6 +75,9 @@
+             p=cardstore.ROOT/(path.split('/')[-1] or 'index.html')
+             kind={'.png':'image/png','.css':'text/css','.js':'application/javascript','.json':'application/json','.html':'text/html'}[p.suffix]
+             data=p.read_bytes()
++        elif path in ('/fonts/NanumGothic.ttf','/fonts/NanumMyeongjo.ttf'):
++            kind='font/ttf'
++            data=(local_admin.ROOT/'site'/path[1:]).read_bytes()
+         elif path=='/': data=(w.ROOT/'index.html').read_bytes()
+         elif path=='/ChosunGu.woff':
+             kind='font/woff'
+@@ -102,7 +116,7 @@
+                         try: latest.append(json.loads(line))
+                         except ValueError: continue
+                         count+=1
+-                data=json.dumps(dict(editorToken=editor.TOKEN,edition=editor.published(),plans=planning.records(),drafts=draft_worker.drafts(),worker=draft_worker.state.copy(),articles=drafts,rows=rows,next=w.upcoming(w.now()).isoformat(),running=w.running,latest=list(reversed(latest)),count=count)).encode()
++                data=json.dumps(dict(editorToken=editor.TOKEN if local_admin.authenticated(self) else None,edition=editor.published(),plans=planning.records(),drafts=draft_worker.drafts(),worker=draft_worker.state.copy(),articles=drafts,rows=rows,next=w.upcoming(w.now()).isoformat(),running=w.running,latest=list(reversed(latest)),count=count)).encode()
+         elif path=='/new-items.jsonl':
+             kind='application/octet-stream'
+             with w.lock: data=log.read_bytes()
+--- a/editor.py
++++ b/editor.py
+@@ -52,7 +52,7 @@
+         return {'version':out.get('edited','')}
+ 
+ import html,re,subprocess,secrets
+-PUBLIC=w.ROOT.parent/'newsroom-public'
++PUBLIC=w.ROOT.parent/'woola'/'site'
+ TOKEN=secrets.token_urlsafe(32)
+ def published():
+     # Only URLs already linked in the public edition are eligible.
+@@ -103,7 +103,7 @@
+         try:
+             article.write_text(new[0])
+             home.write_text(new[1])
+-            subprocess.run(['lab-publish','woola',str(PUBLIC)+'/'],check=True,timeout=100,capture_output=True)
++            subprocess.run(['wrangler','deploy','--name','moondo-20261214-room-19'],cwd=PUBLIC.parent,check=True,timeout=180,capture_output=True)
+         except Exception:
+             article.write_text(old[0])
+             home.write_text(old[1])
+--- a/index.html
++++ b/index.html
+@@ -19,9 +19,9 @@
+ <link rel="stylesheet" href="/editor.css"><link href="/studio.css" rel="stylesheet">
+ <section id="cover">
+ <header><div><a class="logo" href="#cover">동네일보</a><button class="lookup" aria-label="기사 검색" title="기사 검색"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6"/></svg></button>
+-<nav><a class="cards-entry" href="/cards/">카드뉴스</a><button data-tab="all">뉴스룸</button><button data-tab="archive">작성 기사</button><button data-tab="drafts">기사 초안</button><button data-tab="features">기획기사</button><button data-tab="history">취재 기록</button></nav>
++<nav><a class="cards-entry" href="/admin">카드뉴스</a><button data-tab="all">뉴스룸</button><button data-tab="archive">작성 기사</button><button data-tab="drafts">기사 초안</button><button data-tab="features">기획기사</button><button data-tab="history">취재 기록</button></nav>
+ <button id="menuToggle" aria-expanded="false">메뉴 <svg width="14" height="9" viewBox="0 0 14 9"><path d="M1 1l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+-<div id="drawer" hidden><a class="cards-entry" href="/cards/">카드뉴스</a><button data-tab="all">수집 목록</button><button data-tab="fresh">새 글 기록</button><button data-tab="archive">작성 기사</button><button data-tab="drafts">기사 초안</button><button data-tab="features">기획기사</button><button data-tab="history">취재 기록</button><button class="credits">사진 출처</button></div></div></header>
++<div id="drawer" hidden><a class="cards-entry" href="/admin">카드뉴스</a><button data-tab="all">수집 목록</button><button data-tab="fresh">새 글 기록</button><button data-tab="archive">작성 기사</button><button data-tab="drafts">기사 초안</button><button data-tab="features">기획기사</button><button data-tab="history">취재 기록</button><button class="credits">사진 출처</button></div></div></header>
+ <div id="hall" aria-label="서울 뉴스 사진"></div>
+ <div class="coverline"><h1>오늘의 서울을<br>한 장면씩 읽다.</h1>
+ <div class="controls"><button class="credits">사진 출처</button><button id="motion" aria-label="사진 움직임 멈춤"></button><button id="enter" aria-label="뉴스룸으로 이동" data-tab="all"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 3v21M5 15l9 9 9-9"/></svg></button></div></div>
+@@ -29,8 +29,19 @@
+ <dialog id="viewer"><button class="close" aria-label="닫기">×</button><div id="contents"></div></dialog>
+ <main id="room"><div class="flex heading"><h1>취재 뉴스룸</h1><span id="live">연결 중</span><span id="today" class="push"></span><button class="lookup">검색 ↗</button><a href="#cover" aria-label="처음으로">↑</a></div>
+ <div class="stats box" id="stats"></div>
+-<article><aside class="box" id="side"></aside><div class="box"><div class="flex tabs"><button id="all">수집 목록</button><button id="fresh">새 글 기록</button><button id="archive">작성 기사</button><button id="drafts">기사 초안</button><a class="cards-entry" href="/cards/">카드뉴스</a><button id="features">기획기사</button><button id="history">취재 기록</button><a class="push" href="/new-items.jsonl" download>↓ 새 글 JSONL</a></div><div id="tools" class="tools line"></div><div id="feed"></div><button id="more" hidden>더 보기 ↓</button></div></article><footer>동네일보　·　매일 09:00–21:00 매 정각 취재 (한국 시간)<button class="credits">사진 출처 ↗</button></footer></main>
++<article><aside class="box" id="side"></aside><div class="box"><div class="flex tabs"><button id="all">수집 목록</button><button id="fresh">새 글 기록</button><button id="archive">작성 기사</button><button id="drafts">기사 초안</button><a class="cards-entry" href="/admin">카드뉴스</a><button id="features">기획기사</button><button id="history">취재 기록</button><a class="push" href="/new-items.jsonl" download>↓ 새 글 JSONL</a></div><div id="tools" class="tools line"></div><div id="feed"></div><button id="more" hidden>더 보기 ↓</button></div></article><footer>동네일보　·　매일 09:00–21:00 매 정각 취재 (한국 시간)<button class="credits">사진 출처 ↗</button></footer></main>
+ <script>
++document.addEventListener('click', e=>{
++ const btn=e.target.closest('[data-edit],[data-plan],.write')
++ if(!btn || data?.editorToken)return
++ if(btn.dataset.plan && data?.plans.some(r=>r.url===btn.dataset.plan&&r.status==='done'))return
++ if(btn.matches('.write') && data?.articles[btn.dataset.url]?.status==='done')return
++ {
++  e.stopImmediatePropagation()
++  e.preventDefault()
++  if(confirm('관리자 로그인이 필요합니다. 로그인한 뒤 상단 동네일보를 누르면 뉴스룸으로 돌아옵니다.'))location.href='/admin'
++ }
++},true)
+ const $=id=>document.getElementById(id),esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+ let mode="",selected="",auto=false,expanded=new Set(),archive=false, folded=new Set(),pending=new Set(),failed=new Set()
+ let data,filter='',fresh=false,limit=15

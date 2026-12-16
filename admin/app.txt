@@ -1,0 +1,220 @@
+'use strict'
+const $=id=>document.getElementById(id),W=1080,H=1350,images=new Map(),copy=x=>structuredClone(x)
+const say=s=>$('status').textContent=s,clamp=(n,a,b)=>Math.min(b,Math.max(a,n))
+let decks=[],deck,page=0,sel=-1,dirty=false,preview=false,busy=false,historyStack=[],drag=null,typing=null
+const card=()=>deck.cards[page],layer=()=>card().layers[sel]
+async function api(path,payload){
+ const file=payload instanceof Blob
+ const r=await fetch('/admin/'+path,payload?{method:'POST',headers:{'Content-Type':file?payload.type:'application/json','X-Studio':'1'},body:file?payload:JSON.stringify(payload)}:{cache:'no-store'})
+ if(r.status===401){say('세션 만료 · 다시 로그인하세요');throw Error('로그인이 필요합니다')}
+ if(!r.ok)throw Error(r.status===409?'다른 창에서 수정됨 · 다시 열어 주세요':'요청 실패 · '+r.status)
+ return r.json()
+}
+async function locked(fn){
+ if(busy)return
+ busy=true;document.querySelector('main').inert=true;$('save').disabled=true
+ try{await fn()}catch(e){console.error(e);say(e.message)}finally{busy=false;document.querySelector('main').inert=false;$('save').disabled=false}
+}
+const text=(str,y,size)=>({type:'text',text:str,x:72,y,w:936,size,font:'Paper',bold:size>60,color:'#fff9e8',align:'left'})
+function blank(){
+ return {id:crypto.randomUUID(),rev:0,title:'새 카드뉴스',url:'',cards:Array.from({length:4},(_,i)=>({bg:['#073449','#003f41','#133348','#1b3031'][i],layers:[text('동네일보',60,42),text('제목을 입력하세요',232,95),text('본문을 입력하세요.',522,54)]}))}
+}
+function snapshot(){
+ historyStack.push({deck:copy(deck),page,sel})
+ if(historyStack.length>60)historyStack.shift()
+ dirty=true;say('저장 전');$('undo').disabled=false
+}
+function loadImage(id){
+ if(images.has(id))return Promise.resolve(images.get(id))
+ const img=new Image();img.src='/admin/image/'+id
+ return img.decode().then(()=>{images.set(id,img);return img})
+}
+function layout(ctx,l){
+ let size=clamp(l.size,22,200),lines,h
+ do{
+  ctx.font=(l.bold?'700 ':'400 ')+size+'px '+l.font+',sans-serif'
+  lines=[]
+  for(const part of l.text.split('\n')){
+   let line=''
+   for(const char of part){
+    if(line&&ctx.measureText(line+char).width>l.w-6){lines.push(line);line=''}
+    line+=char
+   }
+   lines.push(line)
+  }
+  h=Math.ceil(lines.length*size*1.24)
+  if(h<=H-6&&lines.every(s=>ctx.measureText(s).width<=l.w-3))break
+  size--
+ }while(size>0)
+ l.h=h;l.y=clamp(l.y,0,H-h)
+ return {size,lines}
+}
+function draw(c,target){
+ const ctx=target.getContext('2d'),scale=target.width/W
+ ctx.save();ctx.scale(scale,scale);ctx.fillStyle=c.bg;ctx.fillRect(0,0,W,H)
+ for(const l of c.layers){
+  l.w=clamp(l.w,60,W);l.x=clamp(l.x,0,W-l.w)
+  if(l.type==='image'){
+   const img=images.get(l.src);if(!img)continue
+   const ratio=img.naturalHeight/img.naturalWidth
+   l.w=Math.min(l.w,H/ratio);l.h=l.w*ratio;l.y=clamp(l.y,0,H-l.h)
+   ctx.drawImage(img,l.x,l.y,l.w,l.h)
+   if(l.shade){
+    const g=ctx.createLinearGradient(0,0,0,H)
+    g.addColorStop(0,'#031d2abb');g.addColorStop(.4,'#031d2a9c');g.addColorStop(.54,'#00142700');g.addColorStop(.72,'#00142708');g.addColorStop(.83,'#031421ed');g.addColorStop(1,'#031421fa')
+    ctx.fillStyle=g;ctx.fillRect(l.x,l.y,l.w,l.h)
+   }
+  }else{
+   const {size,lines}=layout(ctx,l);ctx.fillStyle=l.color;ctx.textAlign=l.align;ctx.textBaseline='middle'
+   ctx.shadowColor='#00132266';ctx.shadowBlur=4
+   const x=l.x+(l.align==='right'?l.w-3:l.align==='center'?l.w/2:3)
+   lines.forEach((s,i)=>ctx.fillText(s,x,l.y+(i+.52)*size*1.24))
+   ctx.shadowBlur=0
+  }
+ }
+ ctx.restore()
+}
+function redraw(){
+ draw(card(),$('canvas'))
+ draw(card(),$('thumbs').children[page].firstChild)
+ const l=layer(),outline=$('outline')
+ outline.hidden=preview||!l
+ if(!outline.hidden)Object.assign(outline.style,{left:l.x/W*100+'%',top:l.y/H*100+'%',width:l.w/W*100+'%',height:l.h/H*100+'%'})
+}
+function choose(index){
+ sel=index;typing=null
+ const l=layer()
+ $('layers').replaceChildren(...card().layers.map((o,i)=>new Option((i+1)+' · '+(o.type==='image'?'이미지':o.text.slice(0,24)||'빈 문구'),i)))
+ $('layers').selectedIndex=sel
+ $('textPanel').hidden=l?.type!=='text';$('imagePanel').hidden=l?.type!=='image';$('objectActions').hidden=!l
+ if(l?.type==='text'){
+  $('copy').value=l.text;$('font').value=l.font;$('size').value=l.size;$('ink').value=l.color
+  $('bold').classList.toggle('active',l.bold)
+  document.querySelectorAll('[data-align]').forEach(b=>b.classList.toggle('active',b.dataset.align===l.align))
+ }
+ redraw()
+}
+function render(){
+ $('title').value=deck.title;$('url').value=deck.url;$('bg').value=card().bg
+ $('counter').textContent='0'+(page+1)+' / 04'
+ $('undo').disabled=!historyStack.length;$('remove').disabled=!deck.rev
+ $('left').disabled=$('prev').disabled=page===0;$('right').disabled=$('next').disabled=page===3
+ $('thumbs').replaceChildren()
+ deck.cards.forEach((c,i)=>{
+  const b=document.createElement('button')
+  b.innerHTML='<canvas width="196" height="245"></canvas><span>0'+(i+1)+'</span>'
+  b.classList.toggle('active',page===i);b.onclick=()=>go(i)
+  $('thumbs').append(b);draw(c,b.firstChild)
+ })
+ choose(sel)
+}
+function go(i){if(i<0||i>3)return;page=i;sel=card().layers.findIndex(l=>l.type==='text');render()}
+function selectList(){
+ const items=decks.map(d=>new Option(d.title,d.id))
+ if(!deck.rev)items.unshift(new Option('저장 전 · 새 카드뉴스',deck.id))
+ $('libraryList').replaceChildren(...items);$('libraryList').value=deck.id
+}
+async function openDeck(d){
+ say('불러오는 중…')
+ await Promise.all(d.cards.flatMap(c=>c.layers.filter(l=>l.src).map(l=>loadImage(l.src))))
+ deck=copy(d);dirty=false;historyStack=[];selectList();go(0);say(d.rev?'저장됨':'새 카드 4장')
+}
+const discard=()=>!dirty||confirm('저장하지 않은 변경이 있습니다. 계속할까요?')
+$('libraryList').onchange=e=>{const d=decks.find(x=>x.id===e.target.value);if(d&&discard())locked(()=>openDeck(d));else selectList()}
+$('fresh').onclick=()=>{if(discard())locked(()=>openDeck(blank()))}
+$('out').onclick=()=>{if(!busy&&discard())locked(async()=>{await api('logout',{});dirty=false;location.replace('/admin')})}
+$('remove').onclick=()=>{if(confirm('이 카드뉴스 4장과 저장한 완성본을 삭제할까요?'))locked(async()=>{await api('delete',{id:deck.id,rev:deck.rev});decks=decks.filter(x=>x.id!==deck.id);await openDeck(decks[0]||blank())})}
+$('prev').onclick=()=>go(page-1);$('next').onclick=()=>go(page+1)
+$('preview').onclick=()=>{preview=!preview;$('preview').textContent=preview?'편집하기':'미리보기';redraw()}
+function move(i){
+ if(i<0||i>3)return
+ snapshot();[deck.cards[i],deck.cards[page]]=[deck.cards[page],deck.cards[i]]
+ deck.cards.forEach((c,n)=>c.layers.forEach(l=>{if(l.counter)l.text='0'+(n+1)+' / 04'}))
+ page=i;render()
+}
+$('left').onclick=()=>move(page-1);$('right').onclick=()=>move(page+1)
+$('undo').onclick=()=>{const s=historyStack.pop();if(!s)return;deck=s.deck;page=s.page;sel=s.sel;dirty=true;render();say('되돌림 · 저장 전')}
+$('layers').onchange=e=>choose(+e.target.value)
+function bind(id,fn){
+ const el=$(id);el.onblur=()=>typing=null
+ el.oninput=()=>{if(typing!==id){snapshot();typing=id}fn(el.value);redraw()}
+}
+bind('title',v=>deck.title=v);bind('url',v=>deck.url=v);bind('bg',v=>card().bg=v)
+bind('copy',v=>{layer().text=v;layer().counter=false;$('layers').options[sel].text=(sel+1)+' · '+v.slice(0,24)})
+bind('ink',v=>layer().color=v)
+$('size').onchange=e=>{snapshot();layer().size=clamp(Math.round(+e.target.value),22,200);choose(sel)}
+$('font').onchange=e=>{snapshot();layer().font=e.target.value;redraw()}
+$('bold').onclick=()=>{snapshot();layer().bold=!layer().bold;choose(sel)}
+document.querySelectorAll('[data-align]').forEach(b=>b.onclick=()=>{snapshot();layer().align=b.dataset.align;choose(sel)})
+$('addText').onclick=()=>{snapshot();choose(card().layers.push(text('새 문구',620,62))-1);$('copy').focus();$('copy').select()}
+$('erase').onclick=()=>{snapshot();card().layers.splice(sel,1);choose(Math.min(sel,card().layers.length-1))}
+function order(delta){
+ const next=sel+delta,layers=card().layers
+ if(next<0||next>=layers.length)return
+ snapshot();layers.splice(next,0,layers.splice(sel,1)[0]);choose(next)
+}
+$('lower').onclick=()=>order(-1);$('raise').onclick=()=>order(1)
+let replacing=false
+function pick(replace){replacing=replace;$('upload').value='';$('upload').click()}
+$('addImage').onclick=()=>pick(false);$('replace').onclick=()=>pick(true)
+$('upload').onchange=()=>locked(async()=>{
+ const f=$('upload').files[0];if(!f)return
+ if(f.size>12000000||!['image/jpeg','image/png','image/webp'].includes(f.type))throw Error('PNG·JPEG·WebP 12MB 이하만 가능합니다.')
+ say('이미지 확인 중…')
+ const img=new Image();img.src=URL.createObjectURL(f)
+ try{await img.decode()}finally{URL.revokeObjectURL(img.src)}
+ if(img.naturalWidth*img.naturalHeight>40000000)throw Error('이미지 크기를 줄여 주세요.')
+ const {id}=await api('upload',f);images.set(id,img);snapshot()
+ if(replacing){layer().src=id;layer().shade=false;choose(sel)}
+ else{
+  const pos=card().layers.findLastIndex(o=>o.type==="image")+1
+  const w=Math.min(W,H*img.naturalWidth/img.naturalHeight)*(pos?.55:1)
+  const c=card()
+  c.layers.splice(pos,0,{type:'image',src:id,w,x:(W-w)/2,y:(H-w*img.naturalHeight/img.naturalWidth)/2})
+  choose(pos)
+ }
+})
+function point(e){const r=$('canvas').getBoundingClientRect();return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
+$('stage').onpointerdown=e=>{
+ if(preview||busy)return
+ const [x,y]=point(e),resize=e.target===$('handle')
+ if(!resize)choose(card().layers.findLastIndex(l=>x>=l.x&&x<=l.x+l.w&&y>=l.y&&y<=l.y+l.h))
+ if(!layer())return
+ drag={x,y,resize,l:copy(layer()),moved:false};$('stage').setPointerCapture(e.pointerId)
+}
+$('stage').onpointermove=e=>{
+ if(!drag)return
+ const [x,y]=point(e),dx=x-drag.x,dy=y-drag.y,l=layer(),s=drag.l
+ if(!drag.moved){if(Math.abs(dx)+Math.abs(dy)<4)return;snapshot();drag.moved=true}
+ if(drag.resize){
+  l.w=clamp(s.w+dx,60,W-s.x)
+  if(l.type==='text'){l.size=clamp(Math.round(s.size+dy/1.24),22,200);$('size').value=l.size}
+  else l.w=Math.min(l.w,(H-s.y)*s.w/s.h)
+ }else{l.x=clamp(s.x+dx,0,W-s.w);l.y=clamp(s.y+dy,0,H-s.h)}
+ redraw()
+}
+$('stage').onlostpointercapture=()=>drag=null
+function png(c){
+ const cv=document.createElement('canvas');cv.width=W;cv.height=H;draw(c,cv)
+ return new Promise((resolve,reject)=>cv.toBlob(b=>b?resolve(b):reject(Error('PNG 생성 실패')),'image/png'))
+}
+$('download').onclick=()=>locked(async()=>{
+ const file=await png(card()),a=document.createElement('a')
+ a.href=URL.createObjectURL(file);a.download='동네일보-0'+(page+1)+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+})
+$('save').onclick=()=>locked(async()=>{
+ if(!deck.title.trim())throw Error('기사 제목을 입력하세요')
+ if(deck.url&&!/^https?:\/\//i.test(deck.url))throw Error('원문 주소를 확인하세요')
+ say('4장 저장 중…')
+ const outputs=await Promise.all(deck.cards.map(async c=>(await api('upload',await png(c))).id))
+ const result=await api('save',{...deck,outputs})
+ deck.rev=result.rev;deck.outputs=outputs;dirty=false;typing=null
+ for(const s of historyStack){s.deck.rev=deck.rev;s.deck.outputs=outputs}
+ decks=[copy(deck),...decks.filter(x=>x.id!==deck.id)];selectList();$('remove').disabled=false;say('저장 완료')
+})
+addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}})
+locked(async()=>{
+ await Promise.all(['Paper','Sans','Serif'].map(f=>document.fonts.load('40px '+f,'한글')))
+ decks=await api('list')
+ await openDeck(decks[0]||blank())
+})

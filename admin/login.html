@@ -1,0 +1,11 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>관리자 로그인 · 동네일보</title>
+<style>@font-face{font-family:Paper;src:url(/ChosunGu.woff)}*{box-sizing:border-box}body{margin:0;background:#101112;color:#fbfaf4;font:16px Paper,sans-serif;display:grid;place-items:center;min-height:100svh}main{width:min(390px,91vw);padding:30px;border:1px solid #383a39;border-radius:22px;background:#191b1b}h1{font-size:28px;margin:12px 0 36px}a{color:#e3f570;text-decoration:none}input,button{display:block;width:100%;font:inherit;padding:14px;border:1px solid #525452;border-radius:9px;color:white;background:#0e0f10;margin:12px 0}button{background:#e3f570;color:#141512;font-weight:bold;cursor:pointer}p{font-size:14px;color:#ffb78a}</style>
+<main><a href="/">← 동네일보</a><h1>관리자 로그인</h1><form><input type="hidden" autocomplete="username" value="admin"><label>관리자 비밀번호<input type="password" name="password" autocomplete="current-password" required></label><button>로그인</button><p role="alert"></p></form></main>
+<script>
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();let f=e.target,m=f.querySelector('p');m.textContent='확인 중…'
+ try{const r=await fetch('/admin/login',{method:'POST',headers:{'X-Studio':'1','Content-Type':'application/json'},body:JSON.stringify({password:f.elements.password.value})})
+ if(r.ok){location.replace('/admin');return}
+ m.textContent=r.status===401?'비밀번호를 확인해 주세요.':'로그인할 수 없습니다. 잠시 후 다시 시도해 주세요.'}catch{m.textContent='연결을 확인해 주세요.'}
+}
+</script></html>

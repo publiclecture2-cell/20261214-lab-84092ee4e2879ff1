@@ -1,0 +1,21 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>카드뉴스 제작실 · 동네일보</title><link rel="stylesheet" href="/admin/panel.css"></head>
+<body><header><a href="/">동네일보</a><b>카드뉴스 제작실</b><span role="status" id="status">불러오는 중…</span><button id="save" class="accent">저장</button><button id="out">로그아웃</button></header>
+<main><aside id="library"><h2>내 카드뉴스</h2><select id="libraryList" aria-label="저장한 카드뉴스"></select><div class="row"><button id="fresh">＋ 새 4장</button><button id="remove" class="danger">세트 삭제</button></div>
+<label>기사 제목<textarea id="title" rows="3" maxlength="300"></textarea></label><label>원문 주소<input type="url" id="url" placeholder="https://" maxlength="2000"></label>
+<h2>카드 순서</h2><div id="thumbs"></div><div class="row"><button id="left">← 앞으로</button><button id="right">뒤로 →</button></div>
+</aside>
+<section><div class="row top"><button id="undo">↶ 되돌리기</button><span>인스타그램 피드 · 4:5</span><button id="preview">미리보기</button></div>
+<div id="stage"><canvas id="canvas" width="1080" height="1350" aria-label="현재 카드"></canvas><div id="outline" hidden><i id="handle"></i></div></div>
+<div class="row"><button id="prev">←</button><strong id="counter"></strong><button id="next">→</button></div>
+<button class="accent" id="download">현재 카드 PNG 내려받기 ↓</button><small>1080 × 1350 px</small></section>
+<aside id="properties"><h2>카드 편집</h2>
+<div class="row"><button id="addText">＋ 글자</button><button id="addImage">＋ 이미지</button></div><input type="file" id="upload" hidden accept="image/png,image/jpeg,image/webp">
+<label class="row">배경색<input type="color" id="bg"></label>
+<label>선택한 요소<select id="layers"></select></label>
+<div id="textPanel"><label>문구<textarea id="copy" rows="4" maxlength="600"></textarea></label><label>글꼴<select id="font"><option value="Paper">조선굴림체</option><option value="Sans">나눔고딕</option><option value="Serif">나눔명조</option></select></label>
+<div class="row"><label>크기<input type="number" id="size" min="22" max="200"></label><label>글자색<input type="color" id="ink"></label><button id="bold">굵게</button></div>
+<div class="row"><button data-align="left">왼쪽</button><button data-align="center">가운데</button><button data-align="right">오른쪽</button></div></div>
+<div id="imagePanel"><button id="replace">이미지 교체</button><p>PNG 한 장으로 합쳐진 글자는 이미지에 포함돼 있습니다. 원래 그림을 불러와 ‘＋ 글자’로 문구를 다시 얹거나, 문자 없는 배경으로 교체하세요.</p></div>
+<div id="objectActions"><div class="row"><button id="lower">뒤로</button><button id="raise">앞으로</button><button id="erase" class="danger">요소 삭제</button></div></div>
+<p>화면에서 요소를 끌어 옮기고 오른쪽 아래 손잡이로 크기를 조절하세요. 긴 문구는 카드 안에 맞춰집니다.</p></aside></main>
+<script src="/admin/app.js"></script></body></html>

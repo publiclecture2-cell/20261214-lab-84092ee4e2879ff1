@@ -1,0 +1,22 @@
+name = "moondo-20261214-room-19"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "woola.gltr-ous.us/*", zone_name = "gltr-ous.us" }]
+[assets]
+directory = "./site"
+binding = "ASSETS"
+html_handling = "none"
+run_worker_first = true
+[[d1_databases]]
+binding = "DB"
+database_name = "woola-cards-19"
+database_id = "c9c9683f-e894-44a8-a44d-3f32b7a64d50"
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "woola-cards-19"
+[[rules]]
+type = "Text"
+globs = ["**/*.html", "**/*.css", "**/*.txt"]
+fallthrough = true
